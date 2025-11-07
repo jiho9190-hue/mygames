@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>지뢰찾기 (밝은 테마)</title>
+<style>
+    body {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        height: 100vh;
+        background-color: #f0f0f0;
+        color: #333;
+        font-family: Arial, sans-serif;
+    }
+    #info {
+        display: flex;
+        gap: 20px;
+        font-size: 18px;
+    }
+    #game {
+        display: grid;
+        grid-template-columns: repeat(10, 30px);
+        grid-template-rows: repeat(10, 30px);
+        gap: 2px;
+        margin-top: 10px;
+    }
+    .cell {
+        width: 30px;
+        height: 30px;
+        background-color: #ddd;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        cursor: pointer;
+        user-select: none;
+        font-weight: bold;
+        font-size: 16px;
+        border: 1px solid #aaa;
+    }
+    .cell.revealed {
+        background-color: #fff;
+        cursor: default;
+    }
+    .cell.bomb {
+        background-color: #f88;
+    }
+</style>
+</head>
+<body>
+<h1>지뢰찾기</h1>
+<div id="info">
+    <div>시간: <span id="timer">0</span>초</div>
+    <div>남은 지뢰: <span id="remaining">15</span></div>
+</div>
+<div id="game"></div>
+
+<script>
+const rows = 10;
+const cols = 10;
+const bombsCount = 15;
+let cells = [];
+let bombPositions = new Set();
+let firstClick = true;
+let startTime = null;
+let timerInterval = null;
+let remainingFlags = bombsCount;
+
+const game = document.getElementById('game');
+const timerDisplay = document.getElementById('timer');
+const remainingDisplay = document.getElementById('remaining');
+
+function init() {
+    game.innerHTML = '';
+    cells = [];
+    bombPositions.clear();
+    firstClick = true;
+    startTime = null;
+    clearInterval(timerInterval);
+    timerDisplay.textContent = '0';
+    remainingFlags = bombsCount;
+    remainingDisplay.textContent = remainingFlags;
+
+    for(let r=0; r<rows; r++) {
+        cells[r] = [];
+        for(let c=0; c<cols; c++) {
+            const cell = document.createElement('div');
+            cell.classList.add('cell');
+            cell.dataset.row = r;
+            cell.dataset.col = c;
+            cell.dataset.index = r * cols + c;
+            cell.addEventListener('click', onClick);
+            cell.addEventListener('contextmenu', onRightClick);
+            cell.addEventListener('dblclick', onDoubleClick);
+            game.appendChild(cell);
+            cells[r][c] = {
+                element: cell,
+                bomb: false,
+                revealed: false,
+                flagged: false,
+                count: 0
+            };
+        }
+    }
+}
+
+function placeBombs(safeIndex) {
+    bombPositions.clear();
+    while (bombPositions.size < bombsCount) {
+        let pos = Math.floor(Math.random() * rows * cols);
+        if(pos === safeIndex) continue;
+        bombPositions.add(pos);
+    }
+
+    for (let pos of bombPositions) {
+        const r = Math.floor(pos / cols);
+        const c = pos % cols;
+        cells[r][c].bomb = true;
+    }
+
+    for(let r=0; r<rows; r++) {
+        for(let c=0; c<cols; c++) {
+            let count = 0;
+            for(let dr=-1; dr<=1; dr++) {
+                for(let dc=-1; dc<=1; dc++) {
+                    if(dr===0 && dc===0) continue;
+                    let nr=r+dr, nc=c+dc;
+                    if(nr>=0 && nr<rows && nc>=0 && nc<cols) {
+                        if(cells[nr][nc].bomb) count++;
+                    }
+                }
+            }
+            cells[r][c].count = count;
+        }
+    }
+}
+
+function startTimer() {
+    startTime = Date.now();
+    timerInterval = setInterval(() => {
+        let elapsed = Math.floor((Date.now() - startTime) / 1000);
+        timerDisplay.textContent = elapsed;
+    }, 1000);
+}
+
+function revealCell(r, c) {
+    const cell = cells[r][c];
+    if(cell.revealed || cell.flagged) return;
+    cell.revealed = true;
+    cell.element.classList.add('revealed');
+
+    if(cell.bomb) {
+        cell.element.textContent = '💣';
+        cell.element.classList.add('bomb');
+        clearInterval(timerInterval);
+        alert('게임 오버! 시간: ' + timerDisplay.textContent + '초');
+        init();
+        return;
+    }
+
+    if(cell.count > 0) {
+        cell.element.textContent = cell.count;
+    } else {
+        for(let dr=-1; dr<=1; dr++) {
+            for(let dc=-1; dc<=1; dc++) {
+                let nr=r+dr, nc=c+dc;
+                if(nr>=0 && nr<rows && nc>=0 && nc<cols) revealCell(nr, nc);
+            }
+        }
+    }
+}
+
+function onClick(e) {
+    const r = parseInt(this.dataset.row);
+    const c = parseInt(this.dataset.col);
+
+    if(firstClick) {
+        const safeIndex = r * cols + c;
+        placeBombs(safeIndex);
+        firstClick = false;
+        startTimer();
+    }
+
+    revealCell(r, c);
+    checkWin();
+}
+
+function onRightClick(e) {
+    e.preventDefault();
+    const r = parseInt(this.dataset.row);
+    const c = parseInt(this.dataset.col);
+    const cell = cells[r][c];
+    if(cell.revealed) return;
+    cell.flagged = !cell.flagged;
+    cell.element.textContent = cell.flagged ? '🚩' : '';
+    remainingFlags += cell.flagged ? -1 : 1;
+    remainingDisplay.textContent = remainingFlags;
+}
+
+function onDoubleClick(e) {
+    const r = parseInt(this.dataset.row);
+    const c = parseInt(this.dataset.col);
+    const cell = cells[r][c];
+
+    if(!cell.revealed || cell.count === 0) return;
+
+    let flagCount = 0;
+    for(let dr=-1; dr<=1; dr++) {
+        for(let dc=-1; dc<=1; dc++) {
+            let nr=r+dr, nc=c+dc;
+            if(nr>=0 && nr<rows && nc>=0 && nc<cols) {
+                if(cells[nr][nc].flagged) flagCount++;
+            }
+        }
+    }
+
+    if(flagCount === cell.count) {
+        for(let dr=-1; dr<=1; dr++) {
+            for(let dc=-1; dc<=1; dc++) {
+                let nr=r+dr, nc=c+dc;
+                if(nr>=0 && nr<rows && nc>=0 && nc<cols) {
+                    if(!cells[nr][nc].flagged && !cells[nr][nc].revealed) {
+                        revealCell(nr, nc);
+                    }
+                }
+            }
+        }
+        checkWin();
+    }
+}
+
+function checkWin() {
+    let revealedCount = 0;
+    for(let r=0; r<rows; r++) {
+        for(let c=0; c<cols; c++) {
+            if(cells[r][c].revealed) revealedCount++;
+        }
+    }
+    if(revealedCount === rows*cols - bombsCount) {
+        clearInterval(timerInterval);
+        alert('승리! 시간: ' + timerDisplay.textContent + '초');
+        init();
+    }
+}
+
+init();
+</script>
+</body>
+</html>
